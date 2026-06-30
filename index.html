@@ -132,6 +132,8 @@ body.editing .add-sec-btn { display: block; }
 .btn:hover { background: var(--green-xl); }
 .btn-edit.on { background: var(--edit); border-color: var(--edit); color: white; }
 .btn-edit.on:hover { opacity: .88; background: var(--edit); }
+.edit-only { display: none; }
+body.editing .edit-only { display: inline-block; }
 .btn-primary { background: var(--green-m); color: white; border-color: var(--green-m); }
 .btn-primary:hover { opacity: .88; background: var(--green-m); }
 
@@ -182,6 +184,9 @@ body.art-open .art-bar { display:flex; }
   </div>
   <div class="ctrl-r">
     <span class="tip-txt">print → laminate → dry-erase</span>
+    <button class="btn edit-only" onclick="exportData()">Export</button>
+    <button class="btn edit-only" onclick="importData()">Import</button>
+    <input type="file" id="importFile" accept="application/json,.json" style="display:none" onchange="handleImport(this)">
     <button class="btn" id="artBtn" onclick="toggleArt()">Art</button>
     <button class="btn btn-edit" id="editBtn" onclick="toggleEdit()">Edit Lists</button>
     <button class="btn btn-primary" onclick="window.print()">Print</button>
@@ -204,37 +209,42 @@ body.art-open .art-bar { display:flex; }
 </div>
 <script>
 /* ─── STATE ─── */
-const KEY = 'home_planner_v4';
+const KEY = 'home_planner_v6';
 let S, editing = false, saveTimer;
 
 const DEF = {
   weekOf:'', days:[], notes:'', art:{berry:null,flower:null},
   daily:[
-    {id:'checkin',name:'❤  Check In',tasks:[
-      {id:'ci1',text:'Plan',on:false},{id:'ci2',text:'Priorities',on:false},{id:'ci3',text:'Heart check',on:false}
+    {id:'morning',name:'Morning',tasks:[
+      {id:'m1',text:'Make bed',on:false},
+      {id:'m2',text:'Breakfast',on:false},
+      {id:'m3',text:'Tidy up',on:false}
     ]},
-    {id:'food',name:'🍞  Food Prep',tasks:[
-      {id:'fp1',text:'Shopping',on:false},{id:'fp2',text:'Cook',on:false},{id:'fp3',text:'Pack',on:false}
+    {id:'todo',name:'To-Do',tasks:[
+      {id:'t1',text:'',on:false},
+      {id:'t2',text:'',on:false},
+      {id:'t3',text:'',on:false}
     ]},
-    {id:'plants',name:'🌱  Water Plants',tasks:[{id:'wp1',text:'Water plants',on:false}]},
-    {id:'other',name:'✦  Other',tasks:[
-      {id:'ot1',text:'',on:false},{id:'ot2',text:'',on:false},{id:'ot3',text:'',on:false},
-      {id:'ot4',text:'',on:false},{id:'ot5',text:'',on:false}
+    {id:'evening',name:'Evening',tasks:[
+      {id:'e1',text:'Dishes',on:false},
+      {id:'e2',text:'Plan tomorrow',on:false}
     ]}
   ],
   weekly:[
-    {id:'laundry',name:'🧦  Laundry',tasks:[
-      {id:'la1',text:'Wash',on:false},{id:'la2',text:'Dry',on:false},
-      {id:'la3',text:'Fold',on:false},{id:'la4',text:'Put away',on:false}
+    {id:'home',name:'Home',tasks:[
+      {id:'h1',text:'Laundry',on:false},
+      {id:'h2',text:'Groceries',on:false},
+      {id:'h3',text:'Vacuum',on:false},
+      {id:'h4',text:'Clean bathrooms',on:false}
     ]},
-    {id:'down',name:'🏠  Downstairs',tasks:[
-      {id:'ds1',text:'Kitchen',on:false},{id:'ds2',text:'Sweep',on:false},{id:'ds3',text:'Mop',on:false}
+    {id:'errands',name:'Errands',tasks:[
+      {id:'er1',text:'',on:false},
+      {id:'er2',text:'',on:false}
     ]},
-    {id:'up',  name:'🏠  Upstairs',  tasks:[{id:'us1',text:'',on:false},{id:'us2',text:'',on:false}]},
-    {id:'bath',name:'🚿  Bathrooms', tasks:[{id:'ba1',text:'',on:false},{id:'ba2',text:'',on:false}]},
-    {id:'out', name:'🌿  Outside',   tasks:[{id:'ou1',text:'',on:false}]},
-    {id:'fin', name:'💰  Financials',tasks:[{id:'fi1',text:'',on:false}]},
-    {id:'drain',name:'🚰  Drains',   tasks:[{id:'dr1',text:'',on:false}]}
+    {id:'goals',name:'Goals',tasks:[
+      {id:'g1',text:'',on:false},
+      {id:'g2',text:'',on:false}
+    ]}
   ]
 };
 
@@ -414,6 +424,46 @@ function pickArt(kind, input){
 function clearArt(){
   S.art = {berry:null, flower:null};
   saveState(); renderPage(); syncArtDots();
+}
+
+function exportData(){
+  collectEditValues(); // capture any in-progress edits first
+  const blob = new Blob([JSON.stringify(S, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `home-planner-${new Date().toISOString().slice(0,10)}.json`;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function importData(){ document.getElementById('importFile').click(); }
+
+function handleImport(input){
+  const f = input.files[0]; if(!f){ return; }
+  const reader = new FileReader();
+  reader.onload = e => {
+    let data;
+    try { data = JSON.parse(e.target.result); }
+    catch(err){ alert('That file is not valid JSON.'); input.value=''; return; }
+    if(!data || !Array.isArray(data.daily) || !Array.isArray(data.weekly)){
+      alert('That file does not look like a planner export.'); input.value=''; return;
+    }
+    if(!confirm('Importing will replace your current lists, day selection, and corner art. Continue?')){
+      input.value=''; return;
+    }
+    // fill in any missing fields so older/edited exports still load
+    if(!data.art || typeof data.art!=='object') data.art = {berry:null, flower:null};
+    if(!Array.isArray(data.days)) data.days = [];
+    if(typeof data.notes!=='string') data.notes = '';
+    S = data;
+    saveState();
+    renderPage();
+    syncArtDots();
+  };
+  reader.onerror = () => { alert('Could not read that file.'); };
+  reader.readAsText(f);
+  input.value = '';
 }
 
 function toggleArt(){
